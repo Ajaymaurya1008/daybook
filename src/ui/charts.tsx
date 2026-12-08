@@ -1,146 +1,155 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimationCurve, View, type ViewSpec } from 'nitro-ui-renderer'
-import { formatCompact } from '../domain/money'
+import { Area, Bar, CartesianChart, Line, PieChart, ReferenceLine, type ChartRef, type ChartSelection, type ChartTheme, type PieSelection } from 'nitro-ui-charts'
+import { formatCompact, formatMoney, percent } from '../domain/money'
 import { space, usePalette, withAlpha } from '../theme'
-import { Pressable } from './Pressable'
 import { Txt } from './Txt'
 
 /**
- * Charts are composed from native views rather than a canvas: bars are rounded views, and line
- * charts are chains of rotated hairline views. That keeps them crisp, themeable and cheap, and
- * it means every bar is a real touch target for drill-down.
+ * Charts are drawn natively by nitro-ui-charts (Core Graphics on iOS, Canvas on Android), which
+ * gives scrubbing, animated transitions and a spoken summary for VoiceOver and TalkBack. These
+ * wrappers apply Daybook's palette and money formatting so screens only pass data.
+ *
+ * Formatters and accessors are module-level or memoized on purpose: the chart rebuilds its scene
+ * whenever a function prop changes identity.
  */
 
-/** Slides a clipped view back to its resting place. Re-runs whenever its offset style changes. */
-function riseIn(delay: number) {
-  return (view: ViewSpec | null) => {
-    if (view === null) return
-    const { x, y } = view.translation
-    if (x === 0 && y === 0) return
-    view.animateSpring(0.7, 0.85, () => view.setTranslation(0, 0, 0)).startAnimation(delay)
-  }
+const money = (value: number) => formatMoney(value, { decimals: 'never' })
+const axisMoney = (value: number | string) => (typeof value === 'number' ? formatCompact(value) : String(value))
+const compactMoney = (value: number) => formatCompact(value)
+const byIndex = (_: unknown, index: number) => index
+const noInsets: [number, number, number, number] = [8, 0, 0, 0]
+
+/** Chart colours from the app palette, so charts follow Daybook's theme rather than the system's. */
+export function useChartTheme(): { colorScheme: 'light' | 'dark'; theme: Partial<ChartTheme> } {
+  const palette = usePalette()
+  return useMemo(
+    () => ({
+      colorScheme: palette.scheme,
+      theme: {
+        labelColor: palette.textTertiary,
+        labelSize: 10,
+        gridColor: palette.hairline,
+        axisColor: palette.hairline,
+        crosshairColor: withAlpha(palette.textSecondary, 0.5),
+        background: palette.surface,
+        positive: palette.positive,
+        negative: palette.negative,
+        tooltipBackground: palette.textPrimary,
+        tooltipText: palette.canvas,
+        tooltipSecondaryText: withAlpha(palette.canvas, 0.7),
+      },
+    }),
+    [palette],
+  )
+}
+
+/** Clears the native selection when the screen clears it (a new range, a reset). */
+function useClearedSelection(selected: unknown) {
+  const ref = useRef<ChartRef>(null)
+  useEffect(() => {
+    if (selected === undefined) ref.current?.select(null)
+  }, [selected])
+  return ref
 }
 
 export interface BarDatum {
   key: string | number
   label: string
+  /** A fuller name read by VoiceOver while scrubbing, such as "4 Dec" for a bar labelled "4". */
+  spokenLabel?: string
   value: number
-  /** Optional second value drawn as a ghost bar behind, such as last period. */
+  /** Optional second value drawn as a lighter bar beside it, such as last period. */
   comparison?: number
   color?: string
-  /** Drawn as an empty slot, for days that have not happened yet. */
+  /** A slot with no bar, for days that have not happened yet. */
   placeholder?: boolean
 }
+
+type BarRow = BarDatum & { amount: number | null; previous: number | null }
 
 export function BarChart({
   data,
   height = 140,
   color,
+  name = 'Spent',
+  comparisonName = 'Previous',
+  comparisonColor,
   selectedKey,
   onSelect,
   average,
+  averageLabel = 'Avg',
   showValues = false,
   labelEvery = 1,
-  barRadius = 6,
   maxValue,
+  accessibilityLabel,
 }: {
   data: BarDatum[]
   height?: number
   color?: string
+  /** Series names, for the callout and VoiceOver. */
+  name?: string
+  comparisonName?: string
+  comparisonColor?: string
   selectedKey?: string | number
-  onSelect?: (datum: BarDatum) => void
+  /** Called with the selected bar, or undefined when the selection clears. Turns off the built-in callout. */
+  onSelect?: (datum: BarDatum | undefined) => void
   average?: number
+  averageLabel?: string
   showValues?: boolean
   labelEvery?: number
-  barRadius?: number
   /** Caps the scale so one outlier (rent day) doesn't flatten every other bar. Taller bars are clipped. */
   maxValue?: number
+  accessibilityLabel?: string
 }) {
   const palette = usePalette()
+  const chart = useChartTheme()
+  const ref = useClearedSelection(selectedKey)
   const fill = color ?? palette.accent
-  const max = maxValue ?? Math.max(1, ...data.map((datum) => Math.max(datum.value, datum.comparison ?? 0)), average ?? 0)
-  const plotHeight = height - 22 - (showValues ? 16 : 0)
-  const anySelected = selectedKey !== undefined
-  return (
-    <View layout={{ height }}>
-      <View layout={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: data.length > 20 ? 2 : data.length > 10 ? 4 : 8 }}>
-        {data.map((datum, index) => {
-          const clipped = datum.value > max
-          const barHeight = datum.placeholder === true ? plotHeight : Math.max(datum.value > 0 ? 3 : 2, Math.min(1, datum.value / max) * plotHeight)
-          const ghostHeight = datum.comparison === undefined ? 0 : Math.max(2, (datum.comparison / max) * plotHeight)
-          const selected = datum.key === selectedKey
-          const dim = anySelected && !selected
-          const barColor = datum.placeholder === true ? withAlpha(palette.textTertiary, 0.08) : datum.value <= 0 ? palette.surfaceSunken : (datum.color ?? fill)
-          return (
-            <Pressable
-              mode="tap"
-              key={datum.key}
-              onPress={onSelect === undefined || datum.placeholder === true ? undefined : () => onSelect(datum)}
-              haptic="selection"
-              pressedScale={0.94}
-              layout={{ flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center' }}
-            >
-              {showValues && datum.value > 0 && (
-                <Txt variant="micro" tone={selected ? 'primary' : 'tertiary'} tabular lines={1} layout={{ marginBottom: 4 }}>
-                  {formatCompact(datum.value)}
-                </Txt>
-              )}
-              <View layout={{ width: '100%', height: Math.max(barHeight, ghostHeight), justifyContent: 'flex-end', overflow: 'hidden' }}>
-                {ghostHeight > 0 && (
-                  <View layout={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: ghostHeight }} style={{ background: withAlpha(palette.textTertiary, 0.18), cornerRadius: barRadius }} />
-                )}
-                <View
-                  ref={riseIn(Math.min(index * 0.018, 0.4))}
-                  layout={{ height: barHeight, width: '100%' }}
-                  style={{
-                    background: barColor,
-                    cornerRadius: Math.min(barRadius, barHeight / 2),
-                    maskedCorners: barHeight > barRadius * 2 ? ['topLeft', 'topRight'] : undefined,
-                    opacity: dim ? 0.35 : 1,
-                    translateY: datum.placeholder === true ? 0 : barHeight,
-                  }}
-                />
-                {clipped && <View layout={{ position: 'absolute', top: 3, left: '25%', right: '25%', height: 2 }} style={{ background: withAlpha('#FFFFFF', 0.7), cornerRadius: 1 }} />}
-              </View>
-              <View layout={{ height: 22, justifyContent: 'flex-end', alignItems: 'center', alignSelf: 'stretch' }}>
-                {index % labelEvery === 0 && (
-                  <Txt variant="micro" tone={selected ? 'primary' : 'tertiary'} lines={1} align="center" layout={{ width: 32 }}>
-                    {datum.label}
-                  </Txt>
-                )}
-              </View>
-            </Pressable>
-          )
-        })}
-      </View>
-      {average !== undefined && average > 0 && (
-        <View layout={{ position: 'absolute', left: 0, right: 0, top: height - 22 - (average / max) * plotHeight, height: 1 }} style={{ background: withAlpha(palette.textSecondary, 0.45) }} />
-      )}
-    </View>
+  // Screens build `data` inline, so rows are keyed on content: the chart only rebuilds when values change.
+  const signature = JSON.stringify(data)
+  const rows = useMemo<BarRow[]>(
+    () => (JSON.parse(signature) as BarDatum[]).map((datum) => ({ ...datum, amount: datum.placeholder === true ? null : datum.value, previous: datum.comparison ?? null })),
+    [signature],
   )
-}
-
-interface Point {
-  x: number
-  y: number
-}
-
-function Segment({ from, to, color, thickness }: { from: Point; to: Point; color: string; thickness: number }) {
-  const dx = to.x - from.x
-  const dy = to.y - from.y
-  const length = Math.sqrt(dx * dx + dy * dy)
-  const angle = (Math.atan2(dy, dx) * 180) / Math.PI
-  const midX = (from.x + to.x) / 2
-  const midY = (from.y + to.y) / 2
+  const hasComparison = data.some((datum) => datum.comparison !== undefined)
+  const barColor = useCallback((datum: BarRow) => datum.color ?? fill, [fill])
+  const xLabel = useCallback((value: number | string) => {
+    const index = Number(value)
+    return index % labelEvery === 0 ? (rows[index]?.label ?? '') : ''
+  }, [rows, labelEvery])
+  const formatX = useCallback((value: unknown) => {
+    const row = rows[Number(value)]
+    return row?.spokenLabel ?? row?.label ?? ''
+  }, [rows])
   return (
-    <View
-      layout={{ position: 'absolute', left: midX - length / 2 - thickness / 4, top: midY - thickness / 2, width: length + thickness / 2, height: thickness }}
-      style={{ background: color, cornerRadius: thickness / 2, rotate: angle }}
-    />
+    <CartesianChart
+      ref={ref}
+      data={rows}
+      x={byIndex}
+      xScale="band"
+      layout={{ height }}
+      colorScheme={chart.colorScheme}
+      theme={chart.theme}
+      insets={noInsets}
+      bandPadding={data.length > 20 ? 0.25 : 0.35}
+      xAxis={{ format: xLabel, line: false, ticks: false }}
+      yAxis={{ inside: true, tickCount: 3, format: axisMoney, line: false, ticks: false }}
+      yDomain={maxValue === undefined ? undefined : { max: maxValue }}
+      formatX={formatX}
+      selection={{ persist: onSelect !== undefined, callout: onSelect === undefined ? 'top' : false }}
+      onSelect={onSelect === undefined ? undefined : (selection: ChartSelection<BarRow> | null) => onSelect(selection === null ? undefined : data[selection.index])}
+      accessibilityLabel={accessibilityLabel}
+    >
+      {hasComparison && <Bar<BarRow> y="previous" name={comparisonName} color={comparisonColor ?? withAlpha(palette.textTertiary, 0.4)} radius={4} format={money} />}
+      <Bar<BarRow> y="amount" name={name} colors={barColor} color={fill} radius={4} format={money} labels={showValues ? { format: compactMoney } : undefined} />
+      {average !== undefined && average > 0 && <ReferenceLine y={average} label={averageLabel} dash={[4, 4]} color={withAlpha(palette.textSecondary, 0.6)} extendDomain={false} />}
+    </CartesianChart>
   )
 }
 
 export interface LineSeries {
+  name: string
   values: number[]
   color: string
   thickness?: number
@@ -149,118 +158,139 @@ export interface LineSeries {
   dashed?: boolean
 }
 
-/**
- * A line chart. `width` must be the drawable width in points (screen width minus padding), since
- * rotated segments are positioned absolutely. Pass `onScrub` to let the user drag across points.
- */
+type LineRow = { i: number } & Record<`s${number}`, number | null>
+
+/** A line chart over evenly spaced points. `labels` names x positions by index. */
 export function LineChart({
-  width,
   height = 160,
   series,
   labels,
   selectedIndex,
   onSelect,
   baseline,
+  pointLabels,
+  accessibilityLabel,
 }: {
-  width: number
   height?: number
   series: LineSeries[]
   labels?: { index: number; text: string }[]
+  /** A name for each point, such as its date, read by VoiceOver while scrubbing. */
+  pointLabels?: string[]
   selectedIndex?: number
-  onSelect?: (index: number) => void
+  /** Called with the selected index, or undefined when the selection clears. Turns off the built-in callout. */
+  onSelect?: (index: number | undefined) => void
   baseline?: number
+  accessibilityLabel?: string
 }) {
   const palette = usePalette()
-  const labelHeight = labels === undefined ? 0 : 20
-  const plotHeight = height - labelHeight - 8
-  const count = Math.max(...series.map((line) => line.values.length), 2)
-  const max = Math.max(1, ...series.flatMap((line) => line.values), baseline ?? 0) * 1.08
-  const step = width / (count - 1)
-  const pointFor = (value: number, index: number): Point => ({ x: index * step, y: 4 + plotHeight - (value / max) * plotHeight })
-
+  const chart = useChartTheme()
+  const ref = useClearedSelection(selectedIndex)
+  // Keyed on content, like BarChart: an inline `series` array doesn't rebuild the chart.
+  const valuesKey = JSON.stringify(series.map((line) => line.values))
+  const rows = useMemo(() => {
+    const values = JSON.parse(valuesKey) as number[][]
+    const count = Math.max(2, ...values.map((line) => line.length))
+    return Array.from({ length: count }, (_, i) => {
+      const row: LineRow = { i }
+      values.forEach((line, k) => {
+        row[`s${k}`] = line[i] ?? null
+      })
+      return row
+    })
+  }, [valuesKey])
+  const labelKey = JSON.stringify(labels ?? [])
+  const xAxis = useMemo(() => {
+    const parsed = JSON.parse(labelKey) as { index: number; text: string }[]
+    if (parsed.length === 0) return { hidden: true }
+    const text = new Map(parsed.map((label) => [label.index, label.text]))
+    return { tickValues: parsed.map((label) => label.index), format: (value: number | string) => text.get(Number(value)) ?? '', line: false, ticks: false }
+  }, [labelKey])
+  const pointKey = JSON.stringify(pointLabels ?? [])
+  const formatX = useMemo(() => {
+    const names = JSON.parse(pointKey) as string[]
+    return (value: unknown) => names[Number(value)] ?? String(Number(value) + 1)
+  }, [pointKey])
   return (
-    <View layout={{ width, height }}>
-      <View layout={{ width, height: plotHeight + 8 }}>
-        {[0.25, 0.5, 0.75].map((fraction) => (
-          <View key={fraction} layout={{ position: 'absolute', left: 0, right: 0, top: 4 + plotHeight * fraction, height: 1 }} style={{ background: palette.hairline }} />
-        ))}
-        {series.map((line, seriesIndex) =>
-          line.area === true
-            ? line.values.map((value, index) => {
-                if (index === line.values.length - 1) return null
-                const a = pointFor(value, index)
-                const b = pointFor(line.values[index + 1] ?? value, index + 1)
-                const top = Math.min(a.y, b.y) + Math.abs(a.y - b.y) / 2
-                return (
-                  <View
-                    key={`area-${seriesIndex}-${index}`}
-                    layout={{ position: 'absolute', left: a.x, top, width: step + 0.5, height: Math.max(0, plotHeight + 4 - top) }}
-                    style={{ background: { type: 'linear-gradient', colors: [withAlpha(line.color, 0.22), withAlpha(line.color, 0)] } }}
-                  />
-                )
-              })
-            : null,
-        )}
-        {baseline !== undefined && baseline > 0 && (
-          <View layout={{ position: 'absolute', left: 0, right: 0, top: pointFor(baseline, 0).y, height: 1 }} style={{ background: withAlpha(palette.warning, 0.6) }} />
-        )}
-        {series.map((line, seriesIndex) =>
-          line.values.map((value, index) => {
-            if (index === line.values.length - 1) return null
-            if (line.dashed === true && index % 2 === 1) return null
-            return (
-              <Segment
-                key={`line-${seriesIndex}-${index}`}
-                from={pointFor(value, index)}
-                to={pointFor(line.values[index + 1] ?? value, index + 1)}
-                color={line.color}
-                thickness={line.thickness ?? 2.5}
-              />
-            )
-          }),
-        )}
-        {selectedIndex !== undefined && series[0] !== undefined && series[0].values[selectedIndex] !== undefined && (
-          <>
-            <View layout={{ position: 'absolute', top: 0, bottom: 0, left: pointFor(0, selectedIndex).x - 0.5, width: 1 }} style={{ background: withAlpha(palette.textSecondary, 0.4) }} />
-            <View
-              layout={{ position: 'absolute', left: pointFor(0, selectedIndex).x - 6, top: pointFor(series[0].values[selectedIndex]!, selectedIndex).y - 6, width: 12, height: 12, borderWidth: 3 }}
-              style={{ background: palette.canvas, borderColor: series[0].color, cornerRadius: 6 }}
-            />
-          </>
-        )}
-        {onSelect !== undefined && (
-          <View layout={{ position: 'absolute', left: -step / 2, top: 0, bottom: 0, right: -step / 2, flexDirection: 'row' }}>
-            {Array.from({ length: count }, (_, index) => (
-              <Pressable key={index} mode="tap" onPress={() => onSelect(index)} haptic="selection" pressedScale={1} layout={{ flex: 1 }} />
-            ))}
-          </View>
-        )}
-      </View>
-      {labels !== undefined && (
-        <View layout={{ height: labelHeight, marginTop: 0 }}>
-          {labels.map((label) => {
-            const x = pointFor(0, label.index).x
-            const alignEnd = x > width - 30
-            const alignStart = x < 30
-            return (
-              <View key={label.index} layout={{ position: 'absolute', top: 4, left: alignStart ? 0 : alignEnd ? undefined : x - 30, right: alignEnd ? 0 : undefined, width: 60, alignItems: alignStart ? 'flex-start' : alignEnd ? 'flex-end' : 'center' }}>
-                <Txt variant="micro" tone="tertiary" lines={1}>
-                  {label.text}
-                </Txt>
-              </View>
-            )
-          })}
-        </View>
+    <CartesianChart
+      ref={ref}
+      data={rows}
+      x="i"
+      formatX={formatX}
+      layout={{ height }}
+      colorScheme={chart.colorScheme}
+      theme={chart.theme}
+      insets={noInsets}
+      xAxis={xAxis}
+      yAxis={{ inside: true, tickCount: 3, format: axisMoney, line: false, ticks: false }}
+      selection={{ persist: onSelect !== undefined, callout: onSelect === undefined ? 'top' : false }}
+      onSelect={onSelect === undefined ? undefined : (selection: ChartSelection<LineRow> | null) => onSelect(selection?.index)}
+      accessibilityLabel={accessibilityLabel}
+    >
+      {series.map((line, k) =>
+        line.area === true ? (
+          <Area<LineRow> key={k} y={`s${k}`} name={line.name} color={line.color} line={{ width: line.thickness ?? 2.5 }} format={money} />
+        ) : (
+          <Line<LineRow> key={k} y={`s${k}`} name={line.name} color={line.color} width={line.thickness ?? 2} dash={line.dashed === true ? [5, 4] : undefined} format={money} />
+        ),
       )}
-    </View>
+      {baseline !== undefined && baseline > 0 && <ReferenceLine y={baseline} dash={[4, 4]} color={withAlpha(palette.warning, 0.7)} />}
+    </CartesianChart>
   )
 }
 
-/** A compact sparkline for cards. */
-export function Sparkline({ values, width, height = 36, color }: { values: number[]; width: number; height?: number; color?: string }) {
-  const palette = usePalette()
-  if (values.length < 2) return <View layout={{ width, height }} />
-  return <LineChart width={width} height={height} series={[{ values, color: color ?? palette.accent, thickness: 2, area: true }]} />
+export interface DonutSlice {
+  key: string
+  label: string
+  value: number
+  color: string
+}
+
+const sliceColor = (slice: DonutSlice) => slice.color
+
+/** A donut with the total, or the selected slice, in the middle. Tap a slice to select it. */
+export function DonutChart({ slices, size = 200, title, onSelect }: { slices: DonutSlice[]; size?: number; title: string; onSelect?: (slice: DonutSlice | undefined) => void }) {
+  const chart = useChartTheme()
+  const [selected, setSelected] = useState<PieSelection<DonutSlice> | undefined>(undefined)
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0)
+  const keys = slices.map((slice) => slice.key).join('|')
+  // A new set of slices (another range or kind) starts unselected.
+  useEffect(() => setSelected(undefined), [keys])
+  const hole = size * 0.62
+  return (
+    <View layout={{ height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <PieChart
+        data={slices}
+        value="value"
+        label="label"
+        colors={sliceColor}
+        innerRadius={0.7}
+        gap={2}
+        format={money}
+        colorScheme={chart.colorScheme}
+        theme={chart.theme}
+        selection={{ persist: true, callout: false }}
+        onSelect={(selection) => {
+          setSelected(selection ?? undefined)
+          onSelect?.(selection?.datum)
+        }}
+        accessibilityLabel={`${title}: ${slices.map((slice) => `${slice.label} ${percent(total > 0 ? slice.value / total : 0)}`).join(', ')}`}
+        layout={{ width: size, height: size }}
+      />
+      <View layout={{ position: 'absolute', width: hole, alignItems: 'center', gap: 2 }}>
+        <Txt variant="caption" tone="secondary" lines={1} align="center">
+          {selected === undefined ? title : selected.label}
+        </Txt>
+        <Txt variant="title3" tabular lines={1} align="center">
+          {money(selected === undefined ? total : selected.value)}
+        </Txt>
+        {selected !== undefined && (
+          <Txt variant="caption" tone="tertiary" lines={1} align="center">
+            {percent(selected.fraction)}
+          </Txt>
+        )}
+      </View>
+    </View>
+  )
 }
 
 /** Horizontal bars for ranked lists such as top categories or merchants. */
@@ -278,10 +308,4 @@ export function RankBar({ ratio, color }: { ratio: number; color: string }) {
       />
     </View>
   )
-}
-
-/** Tracks a selection inside charts with a toggle when tapping the same item again. */
-export function useChartSelection<T>(): [T | undefined, (value: T) => void] {
-  const [selected, setSelected] = useState<T | undefined>(undefined)
-  return [selected, (value: T) => setSelected((current) => (current === value ? undefined : value))]
 }
