@@ -1,0 +1,4 @@
+<resources>
+  <!-- Matches the app canvas (src/theme/palette.ts) so launch shows no flash before the first frame. -->
+  <color name="daybook_canvas">#F5F5F7</color>
+</resources>

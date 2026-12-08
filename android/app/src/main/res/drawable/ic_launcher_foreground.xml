@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Daybook mark. The 1024-unit artwork from design/app-icon is centred in a 1536-unit viewport, so it sits inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="1536" android:viewportHeight="1536">
+    <group android:translateX="256" android:translateY="256">
+        <path android:pathData="M306,290 H496 A222,222 0 0 1 496,734 H306 Z" android:strokeColor="#FFFFFF" android:strokeWidth="84" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+        <path android:pathData="M405,540 a25,25 0 0 1 25,25 v50 a25,25 0 0 1 -50,0 v-50 a25,25 0 0 1 25,-25 z" android:fillColor="#FFFFFF" android:fillAlpha="0.55"/>
+        <path android:pathData="M485,480 a25,25 0 0 1 25,25 v110 a25,25 0 0 1 -50,0 v-110 a25,25 0 0 1 25,-25 z" android:fillColor="#FFFFFF" android:fillAlpha="0.78"/>
+        <path android:pathData="M565,410 a25,25 0 0 1 25,25 v180 a25,25 0 0 1 -50,0 v-180 a25,25 0 0 1 25,-25 z" android:fillColor="#FFFFFF"/>
+    </group>
+</vector>
