@@ -87,8 +87,8 @@ design/         app icon sources
 
 ## Branches and releases
 
-- `main`: day-to-day development. Pull requests run typecheck and tests.
-- `prod`: released code. Merging a pull request into `prod` runs the
+- `dev`: the default branch. Every change merges here, and pull requests run typecheck and tests.
+- `prod`: released code. To ship, open a pull request from `dev` into `prod`. Merging it runs the
   [Release workflow](.github/workflows/release.yml), which:
   1. builds a signed release APK,
   2. tags the merge commit `v<major>.<minor>.<run>`, for example `v1.0.7`,
