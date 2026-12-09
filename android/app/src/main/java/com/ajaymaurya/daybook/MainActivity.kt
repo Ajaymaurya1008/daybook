@@ -1,4 +1,4 @@
-package com.example.daybook
+package com.ajaymaurya.daybook
 
 import com.margelo.nitroui.runtime.NitroActivity
 
