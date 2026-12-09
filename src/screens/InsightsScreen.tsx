@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { View } from 'nitro-ui-renderer'
 import { DateRangeSheet } from '../components/DateRangeSheet'
 import { HorizontalStrip } from '../components/HorizontalStrip'
@@ -12,9 +12,8 @@ import { formatCompact, formatMoney, percent } from '../domain/money'
 import { useAppNavigation } from '../navigation/types'
 import { space, usePalette, useTheme, withAlpha } from '../theme'
 import { Amount, Delta } from '../ui/Amount'
-import { BarChart, LineChart, RankBar, useChartSelection } from '../ui/charts'
-import { Chip, EmptyState, HueIcon, Icon, Pressable, Row, SectionHeader, SegmentBar, Segmented, Stack, Surface, Txt } from '../ui/primitives'
-import { useScreenSize } from '../ui/useScreenSize'
+import { BarChart, DonutChart, LineChart, RankBar, type DonutSlice } from '../ui/charts'
+import { Chip, EmptyState, HueIcon, Icon, Pressable, Row, SectionHeader, Segmented, Stack, Surface, Txt } from '../ui/primitives'
 
 const presets: RangePreset[] = ['thisMonth', 'lastMonth', 'last7', 'last30', 'last3Months', 'last6Months', 'thisYear', 'custom']
 const presetLabels: Record<RangePreset, string> = {
@@ -45,15 +44,16 @@ export function InsightsScreen() {
   const navigation = useAppNavigation()
   const theme = useTheme()
   const palette = usePalette()
-  const { width } = useScreenSize()
   const version = useTablesVersion(['transactions', 'budgets', 'recurring', 'categories'])
   const [preset, setPreset] = useState<RangePreset>('thisMonth')
   const [custom, setCustom] = useState<DateRange | undefined>(undefined)
   const [picking, setPicking] = useState(false)
   const [kind, setKind] = useState<'expense' | 'income'>('expense')
-  const [pace, selectPace] = useChartSelection<number>()
-  const [flowMonth, selectFlowMonth] = useChartSelection<number>()
-  const [weekday, selectWeekday] = useChartSelection<number>()
+  const [pace, setPace] = useState<number | undefined>(undefined)
+  const [flowMonth, setFlowMonth] = useState<number | undefined>(undefined)
+  const [weekday, setWeekday] = useState<number | undefined>(undefined)
+  // Positions on the pace chart mean different days in another range.
+  useEffect(() => setPace(undefined), [preset, custom])
 
   const data = useMemo(() => {
     const { current, previous, label } = comparisonRange(resolveRange(preset, Date.now(), custom))
@@ -86,9 +86,15 @@ export function InsightsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, custom, version])
 
-  const chartWidth = width - space.lg * 4
   const categories = kind === 'expense' ? data.expenseCategories : data.incomeCategories
   const categoryTotal = categories.reduce((sum, item) => sum + item.amount, 0)
+  // The six largest categories get their own slice; the rest share one so small slices stay readable.
+  const donutSlices: DonutSlice[] = categories.slice(0, 6).map((item) => {
+    const category = getCategory(item.categoryId)
+    return { key: item.categoryId, label: category?.name ?? 'Other', value: item.amount, color: theme.hue(category?.hue ?? 'slate') }
+  })
+  const restTotal = categories.slice(6).reduce((sum, item) => sum + item.amount, 0)
+  if (restTotal > 0) donutSlices.push({ key: 'rest', label: 'Everything else', value: restTotal, color: withAlpha(palette.textTertiary, 0.5) })
   const empty = data.metrics.count === 0
   const selectedPace = pace !== undefined ? data.paceCurrent[pace] : undefined
   const selectedFlow = data.flows.find((flow) => flow.month === flowMonth)
@@ -210,19 +216,21 @@ export function InsightsScreen() {
               </Stack>
             </Row>
             <LineChart
-              width={chartWidth}
               height={170}
               series={[
-                { values: data.pacePrevious, color: palette.textTertiary, thickness: 1.5, dashed: true },
-                { values: data.paceCurrent, color: palette.accent, thickness: 2.5, area: true },
+                { name: 'Previous', values: data.pacePrevious, color: palette.textTertiary, thickness: 1.5, dashed: true },
+                { name: 'This period', values: data.paceCurrent, color: palette.accent, thickness: 2.5, area: true },
               ]}
               selectedIndex={pace}
-              onSelect={selectPace}
+              onSelect={setPace}
+              pointLabels={data.dayStarts.map((day) => shortDate(day))}
+              accessibilityLabel="Running total of spending, this period against the previous one"
               labels={[
                 { index: 0, text: shortDate(data.current.start) },
                 { index: Math.max(0, data.paceCurrent.length - 1), text: shortDate(data.current.end) },
               ]}
             />
+            {pace !== undefined && <Chip label="Clear" icon="x" size="sm" onPress={() => setPace(undefined)} />}
           </Surface>
 
           <Stack gap={space.sm}>
@@ -240,7 +248,7 @@ export function InsightsScreen() {
                 <EmptyState compact icon="chart-pie" title={kind === 'expense' ? 'No spending' : 'No income'} message="Nothing recorded in this period." />
               ) : (
                 <>
-                  <SegmentBar segments={categories.slice(0, 8).map((item) => ({ value: item.amount, color: theme.hue(getCategory(item.categoryId)?.hue ?? 'slate') }))} height={12} />
+                  <DonutChart slices={donutSlices} title={kind === 'expense' ? 'Spent' : 'Earned'} />
                   <Stack gap={space.lg}>
                     {categories.map((item) => {
                       const category = getCategory(item.categoryId)
@@ -294,17 +302,24 @@ export function InsightsScreen() {
         </Row>
         <BarChart
           data={data.flows.map((flow) => ({ key: flow.month, label: monthName(flow.month, true), value: flow.expense, comparison: flow.income }))}
+          name="Spent"
+          comparisonName="Earned"
+          comparisonColor={withAlpha(palette.positive, 0.45)}
           selectedKey={flowMonth}
-          onSelect={(datum) => selectFlowMonth(datum.key as number)}
+          onSelect={(datum) => setFlowMonth(datum?.key as number | undefined)}
           height={170}
+          accessibilityLabel="Money earned and spent in each of the last 6 months"
         />
         {selectedFlow !== undefined && (
-          <Chip
-            label={`See ${monthName(selectedFlow.month)} transactions`}
-            icon="list"
-            size="sm"
-            onPress={() => navigation.navigate('Transactions', { filter: { from: selectedFlow.month, to: endOfMonth(selectedFlow.month) } })}
-          />
+          <Row gap={space.xs} layout={{ flexWrap: 'wrap' }}>
+            <Chip
+              label={`See ${monthName(selectedFlow.month)} transactions`}
+              icon="list"
+              size="sm"
+              onPress={() => navigation.navigate('Transactions', { filter: { from: selectedFlow.month, to: endOfMonth(selectedFlow.month) } })}
+            />
+            <Chip label="Clear" icon="x" size="sm" onPress={() => setFlowMonth(undefined)} />
+          </Row>
         )}
         <Row gap={space.sm}>
           {data.growth.length > 0 && (
@@ -328,9 +343,12 @@ export function InsightsScreen() {
         </Row>
         <BarChart
           data={weekdays.map((label, index) => ({ key: index, label, value: data.week.thisWeek[index] ?? 0, comparison: data.week.lastWeek[index] ?? 0 }))}
+          name="This week"
+          comparisonName="Last week"
           selectedKey={weekday}
-          onSelect={(datum) => selectWeekday(datum.key as number)}
+          onSelect={(datum) => setWeekday(datum?.key as number | undefined)}
           height={140}
+          accessibilityLabel="Spending per weekday, this week against last week"
         />
         {weekday !== undefined && (
           <Row gap={space.xs} layout={{ flexWrap: 'wrap' }}>
@@ -346,6 +364,7 @@ export function InsightsScreen() {
                 />
               )
             })}
+            <Chip label="Clear" icon="x" size="sm" onPress={() => setWeekday(undefined)} />
           </Row>
         )}
       </Surface>

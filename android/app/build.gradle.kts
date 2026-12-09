@@ -11,11 +11,11 @@ plugins {
 }
 
 android {
-  namespace = "com.example.daybook"
+  namespace = "com.ajaymaurya.daybook"
   compileSdk = 36
   ndkVersion = "29.0.14206865"
   defaultConfig {
-    applicationId = "com.example.daybook"
+    applicationId = "com.ajaymaurya.daybook"
     minSdk = 26
     targetSdk = 36
     versionCode = appVersionCode

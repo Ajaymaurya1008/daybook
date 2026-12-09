@@ -5,6 +5,29 @@ A private, local-first personal finance tracker for iOS and Android, built with
 
 Your data lives in an on-device SQLite database. Nothing is sent to a server.
 
+<table>
+  <tr>
+    <td><img src="docs/screenshots/home.png" width="260" alt="Home: balance, this month's spending and quick actions"></td>
+    <td><img src="docs/screenshots/activity.png" width="260" alt="Activity: searchable transactions grouped by day"></td>
+    <td><img src="docs/screenshots/insights.png" width="260" alt="Insights: spending, savings rate and highlights"></td>
+  </tr>
+  <tr>
+    <td align="center">Home</td>
+    <td align="center">Activity</td>
+    <td align="center">Insights</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/assistant.png" width="260" alt="Assistant: a plain-English question answered from your transactions"></td>
+    <td><img src="docs/screenshots/budgets.png" width="260" alt="Budgets: monthly and per-category limits with pacing"></td>
+    <td><img src="docs/screenshots/goals.png" width="260" alt="Goals: savings goals with monthly targets"></td>
+  </tr>
+  <tr>
+    <td align="center">Assistant</td>
+    <td align="center">Budgets</td>
+    <td align="center">Goals</td>
+  </tr>
+</table>
+
 ## Features
 
 - **Transactions:** expenses, income and transfers between your own accounts, plus splits, tags, notes,
@@ -87,8 +110,8 @@ design/         app icon sources
 
 ## Branches and releases
 
-- `main`: day-to-day development. Pull requests run typecheck and tests.
-- `prod`: released code. Merging a pull request into `prod` runs the
+- `dev`: the default branch. Every change merges here, and pull requests run typecheck and tests.
+- `prod`: released code. To ship, open a pull request from `dev` into `prod`. Merging it runs the
   [Release workflow](.github/workflows/release.yml), which:
   1. builds a signed release APK,
   2. tags the merge commit `v<major>.<minor>.<run>`, for example `v1.0.7`,
@@ -115,3 +138,7 @@ the workflow falls back to the debug key and says so in the release notes.
 To build a signed APK locally, set `DAYBOOK_KEYSTORE_FILE`, `DAYBOOK_KEYSTORE_PASSWORD`,
 `DAYBOOK_KEY_ALIAS` and `DAYBOOK_KEY_PASSWORD`. Optionally set `DAYBOOK_VERSION_CODE` and
 `DAYBOOK_VERSION_NAME` too.
+
+## License
+
+[MIT](LICENSE). Third-party software and fonts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

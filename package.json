@@ -1,14 +1,15 @@
 {
   "dependencies": {
+    "app-database": "workspace:*",
+    "app-device": "workspace:*",
     "nitro-mmkv": "0.4.0",
+    "nitro-ui-charts": "0.1.1",
     "nitro-ui-cli": "0.4.0",
     "nitro-ui-core": "0.4.0",
     "nitro-ui-glass": "0.4.0",
     "nitro-ui-navigation": "0.4.0",
     "nitro-ui-renderer": "0.4.0",
-    "react": "19.3.0",
-    "app-database": "workspace:*",
-    "app-device": "workspace:*"
+    "react": "19.3.0"
   },
   "workspaces": [
     "Modules/*"
