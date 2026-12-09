@@ -12,3 +12,10 @@ android/**/.cxx/
 # Local Claude Code state
 .claude/scheduled_tasks.lock
 .claude/settings.local.json
+
+# Launch video: recordings, renders and licensed music stay local
+launch-video/raw-clips/
+launch-video/public/clips/
+launch-video/public/*.wav
+launch-video/music/*.mp3
+launch-video/out/

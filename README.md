@@ -115,3 +115,7 @@ the workflow falls back to the debug key and says so in the release notes.
 To build a signed APK locally, set `DAYBOOK_KEYSTORE_FILE`, `DAYBOOK_KEYSTORE_PASSWORD`,
 `DAYBOOK_KEY_ALIAS` and `DAYBOOK_KEY_PASSWORD`. Optionally set `DAYBOOK_VERSION_CODE` and
 `DAYBOOK_VERSION_NAME` too.
+
+## License
+
+[MIT](LICENSE). Third-party software and fonts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
