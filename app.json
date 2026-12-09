@@ -3,6 +3,7 @@
   "modules": [
     "Modules/*",
     "node_modules/nitro-ui-glass",
-    "node_modules/nitro-mmkv"
+    "node_modules/nitro-mmkv",
+    "node_modules/nitro-ui-charts"
   ]
 }

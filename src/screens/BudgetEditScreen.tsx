@@ -205,6 +205,8 @@ export function BudgetEditScreen() {
           <BarChart
             data={history.map((point) => ({ key: point.start, label: weekly ? `${new Date(point.start).getDate()}/${new Date(point.start).getMonth() + 1}` : monthName(point.start, true), value: point.spent, color: point.spent > point.limit ? palette.negative : undefined }))}
             average={existing?.amount}
+            averageLabel="Limit"
+            accessibilityLabel={weekly ? 'Spending against this budget in past weeks' : 'Spending against this budget in past months'}
             showValues={!weekly}
             height={150}
           />

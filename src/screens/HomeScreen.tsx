@@ -10,7 +10,7 @@ import { usePref } from '../data/prefs'
 import { clearSampleEverywhere } from '../data/reset'
 import { hasSampleData } from '../data/seed'
 import { findTransactionsSync, pendingTransactions } from '../data/transactions'
-import { addDays, daysInMonth, endOfDay, endOfMonth, greeting, monthName, relativeDayLabel, startOfDay, startOfMonth } from '../domain/dates'
+import { addDays, daysInMonth, endOfDay, endOfMonth, greeting, monthName, relativeDayLabel, shortDate, startOfDay, startOfMonth } from '../domain/dates'
 import { formatMoney, percent } from '../domain/money'
 import { useAppNavigation } from '../navigation/types'
 import { haptic } from '../platform/haptics'
@@ -258,7 +258,8 @@ function MonthCard({ data }: { data: HomeData }) {
   const monthStart = startOfMonth(now)
   const monthBars = Array.from({ length: daysInMonth(now) }, (_, index) => {
     const day = index + 1
-    return { key: addDays(monthStart, index), label: String(day), value: amounts.get(day) ?? 0, placeholder: day > today }
+    const date = addDays(monthStart, index)
+    return { key: date, label: String(day), spokenLabel: shortDate(date), value: amounts.get(day) ?? 0, placeholder: day > today }
   })
   const sortedAmounts = [...amounts.values()].sort((a, b) => b - a)
   // Scale to the second-largest day (or 2.5× the average) so a single rent payment doesn't flatten the rest.
@@ -273,7 +274,15 @@ function MonthCard({ data }: { data: HomeData }) {
               {selected === undefined ? 'Spent so far' : relativeDayLabel(selected.day, now)}
             </Txt>
             <Amount value={selected === undefined ? snapshot.month : selected.amount} variant="display" splitFraction animated />
-            {selected === undefined ? <Delta current={snapshot.month} previous={snapshot.lastMonthToDate} suffix="vs same day last month" /> : <Txt variant="caption" tone="tertiary">Tap the bar again to clear</Txt>}
+            {selected === undefined ? (
+              <Delta current={snapshot.month} previous={snapshot.lastMonthToDate} suffix="vs same day last month" />
+            ) : (
+              <Pressable onPress={() => setSelectedDay(undefined)} pressedScale={0.97}>
+                <Txt variant="caption" tone="accent">
+                  Back to month total
+                </Txt>
+              </Pressable>
+            )}
           </Stack>
         </Row>
         <BarChart
@@ -283,8 +292,8 @@ function MonthCard({ data }: { data: HomeData }) {
           maxValue={scaleMax}
           labelEvery={7}
           selectedKey={selectedDay}
-          onSelect={(datum) => setSelectedDay((current) => (current === datum.key ? undefined : (datum.key as number)))}
-          barRadius={3}
+          onSelect={(datum) => setSelectedDay(datum?.key as number | undefined)}
+          accessibilityLabel="Spending per day this month"
         />
         <Divider />
         <Row align="stretch" gap={0}>
